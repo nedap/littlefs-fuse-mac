@@ -6,7 +6,9 @@ CC = cc
 AR = ar
 SIZE = size
 
-SRC += $(wildcard *.c littlefs/*.c)
+LFS_DIR ?= littlefs
+
+SRC += $(wildcard *.c $(LFS_DIR)/*.c)
 OBJ := $(SRC:.c=.o)
 DEP := $(SRC:.c=.d)
 ASM := $(SRC:.c=.s)
@@ -19,7 +21,7 @@ endif
 ifdef WORD
 override CFLAGS += -m$(WORD)
 endif
-override CFLAGS += -I. -Ilittlefs
+override CFLAGS += -I. -I$(LFS_DIR)
 override CFLAGS += -std=c99 -Wall -pedantic
 override CFLAGS += -D_FILE_OFFSET_BITS=64
 override CFLAGS += -D_XOPEN_SOURCE=700
@@ -63,6 +65,12 @@ $(TARGET): $(OBJ)
 
 %.s: %.c
 	$(CC) -S $(CFLAGS) $< -o $@
+
+lfs-v29:
+	$(eval LFS29 := $(shell find $(HOME)/.cargo/registry/src -type d -path '*/littlefs2-sys-*/littlefs' 2>/dev/null | head -1))
+	@test -n "$(LFS29)" || (echo "error: littlefs2-sys source not found in cargo registry"; exit 1)
+	$(MAKE) clean LFS_DIR="$(LFS29)"
+	$(MAKE) LFS_DIR="$(LFS29)"
 
 clean:
 	rm -f $(TARGET)
