@@ -1,0 +1,3 @@
+[submodule "littlefs-v29"]
+	path = littlefs-v29
+	url = https://github.com/littlefs-project/littlefs.git

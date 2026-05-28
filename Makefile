@@ -67,10 +67,8 @@ $(TARGET): $(OBJ)
 	$(CC) -S $(CFLAGS) $< -o $@
 
 lfs-v29:
-	$(eval LFS29 := $(shell find $(HOME)/.cargo/registry/src -type d -path '*/littlefs2-sys-*/littlefs' 2>/dev/null | head -1))
-	@test -n "$(LFS29)" || (echo "error: littlefs2-sys source not found in cargo registry"; exit 1)
-	$(MAKE) clean LFS_DIR="$(LFS29)"
-	$(MAKE) LFS_DIR="$(LFS29)"
+	$(MAKE) clean LFS_DIR=littlefs-v29
+	$(MAKE) LFS_DIR=littlefs-v29
 
 clean:
 	rm -f $(TARGET)
