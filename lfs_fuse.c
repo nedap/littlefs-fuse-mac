@@ -6,14 +6,14 @@
  * SPDX-License-Identifier: BSD-3-Clause
  */
 
-#define FUSE_USE_VERSION 26
+#define FUSE_USE_VERSION 30
 
 #ifdef linux
 // needed for a few things fuse depends on
 #define _XOPEN_SOURCE 700
 #endif
 
-#include <fuse/fuse.h>
+#include <fuse3/fuse.h>
 #include "lfs.h"
 #include "lfs_util.h"
 #include "lfs_fuse_bd.h"
@@ -74,13 +74,9 @@ void lfs_fuse_defaults(struct lfs_config *config) {
     }
 }
 
-void *lfs_fuse_init(struct fuse_conn_info *conn) {
-    // set that we want to take care of O_TRUNC
+void *lfs_fuse_init(struct fuse_conn_info *conn, struct fuse_config *cfg) {
+    (void)cfg;
     conn->want |= FUSE_CAP_ATOMIC_O_TRUNC;
-
-    // we also support writes of any size
-    conn->want |= FUSE_CAP_BIG_WRITES;
-
     return 0;
 }
 
@@ -219,7 +215,16 @@ static void lfs_fuse_tostat(struct stat *s, struct lfs_info *info) {
     }
 }
 
-int lfs_fuse_getattr(const char *path, struct stat *s) {
+int lfs_fuse_getattr(const char *path, struct stat *s, struct fuse_file_info *fi) {
+    if (fi) {
+        lfs_file_t *file = (lfs_file_t*)fi->fh;
+        lfs_fuse_tostat(s, &(struct lfs_info){
+            .size = lfs_file_size(&lfs, file),
+            .type = LFS_TYPE_REG,
+        });
+        return 0;
+    }
+
     struct lfs_info info;
     int err = lfs_stat(&lfs, path, &info);
     if (err) {
@@ -263,7 +268,7 @@ int lfs_fuse_releasedir(const char *path, struct fuse_file_info *fi) {
 
 int lfs_fuse_readdir(const char *path, void *buf,
         fuse_fill_dir_t filler, off_t offset,
-        struct fuse_file_info *fi) {
+        struct fuse_file_info *fi, enum fuse_readdir_flags flags) {
 
     lfs_dir_t *dir = (lfs_dir_t*)fi->fh;
     struct stat s;
@@ -276,11 +281,12 @@ int lfs_fuse_readdir(const char *path, void *buf,
         }
 
         lfs_fuse_tostat(&s, &info);
-        filler(buf, info.name, &s, 0);
+        filler(buf, info.name, &s, 0, 0);
     }
 }
 
-int lfs_fuse_rename(const char *from, const char *to) {
+int lfs_fuse_rename(const char *from, const char *to, unsigned int flags) {
+    (void)flags;
     return lfs_rename(&lfs, from, to);
 }
 
@@ -317,18 +323,6 @@ int lfs_fuse_release(const char *path, struct fuse_file_info *fi) {
     int err = lfs_file_close(&lfs, file);
     free(file);
     return err;
-}
-
-int lfs_fuse_fgetattr(const char *path, struct stat *s,
-        struct fuse_file_info *fi) {
-    lfs_file_t *file = (lfs_file_t*)fi->fh;
-
-    lfs_fuse_tostat(s, &(struct lfs_info){
-        .size = lfs_file_size(&lfs, file),
-        .type = LFS_TYPE_REG,
-    });
-
-    return 0;
 }
 
 int lfs_fuse_read(const char *path, char *buf, size_t size,
@@ -379,13 +373,12 @@ int lfs_fuse_create(const char *path, mode_t mode, struct fuse_file_info *fi) {
     return lfs_fuse_fsync(path, 0, fi);
 }
 
-int lfs_fuse_ftruncate(const char *path, off_t size,
-        struct fuse_file_info *fi) {
-    lfs_file_t *file = (lfs_file_t*)fi->fh;
-    return lfs_file_truncate(&lfs, file, size);
-}
+int lfs_fuse_truncate(const char *path, off_t size, struct fuse_file_info *fi) {
+    if (fi) {
+        lfs_file_t *file = (lfs_file_t*)fi->fh;
+        return lfs_file_truncate(&lfs, file, size);
+    }
 
-int lfs_fuse_truncate(const char *path, off_t size) {
     lfs_file_t file;
     int err = lfs_file_open(&lfs, &file, path, LFS_O_WRONLY);
     if (err) {
@@ -394,6 +387,7 @@ int lfs_fuse_truncate(const char *path, off_t size) {
 
     err = lfs_file_truncate(&lfs, &file, size);
     if (err) {
+        lfs_file_close(&lfs, &file);
         return err;
     }
 
@@ -411,17 +405,20 @@ int lfs_fuse_mknod(const char *path, mode_t mode, dev_t dev) {
     return -EPERM;
 }
 
-int lfs_fuse_chmod(const char *path, mode_t mode) {
+int lfs_fuse_chmod(const char *path, mode_t mode, struct fuse_file_info *fi) {
+    (void)fi;
     // not supported, always succeed
     return 0;
 }
 
-int lfs_fuse_chown(const char *path, uid_t uid, gid_t gid) {
+int lfs_fuse_chown(const char *path, uid_t uid, gid_t gid, struct fuse_file_info *fi) {
+    (void)fi;
     // not supported, fail
     return -EPERM;
 }
 
-int lfs_fuse_utimens(const char *path, const struct timespec ts[2]) {
+int lfs_fuse_utimens(const char *path, const struct timespec ts[2], struct fuse_file_info *fi) {
+    (void)fi;
     // not supported, always succeed
     return 0;
 }
@@ -447,7 +444,6 @@ static struct fuse_operations lfs_fuse_ops = {
     .create     = lfs_fuse_create,
     .truncate   = lfs_fuse_truncate,
     .release    = lfs_fuse_release,
-    .fgetattr   = lfs_fuse_fgetattr,
     .read       = lfs_fuse_read,
     .write      = lfs_fuse_write,
     .fsync      = lfs_fuse_fsync,

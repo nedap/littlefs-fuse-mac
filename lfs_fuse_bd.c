@@ -12,13 +12,16 @@
 #include <fcntl.h>
 #include <stdint.h>
 #include <assert.h>
-#if !defined(__FreeBSD__)
+#if defined(__FreeBSD__)
+#define BLKSSZGET DIOCGSECTORSIZE
+#define BLKGETSIZE64 DIOCGMEDIASIZE
+#include <sys/disk.h>
+#elif defined(__APPLE__)
+#define BLKSSZGET DKIOCGETBLOCKSIZE
+#include <sys/disk.h>
+#else
 #include <sys/ioctl.h>
 #include <linux/fs.h>
-#elif defined(__FreeBSD__)
-#define BLKSSZGET DIOCGSECTORSIZE
-#define BLKGETSIZE DIOCGMEDIASIZE
-#include <sys/disk.h>
 #endif
 
 
@@ -42,12 +45,21 @@ int lfs_fuse_bd_create(struct lfs_config *cfg, const char *path) {
 
     // get size in sectors
     if (!cfg->block_count) {
+#if defined(__APPLE__)
+        uint64_t block_count;
+        int err = ioctl(fd, DKIOCGETBLOCKCOUNT, &block_count);
+        if (err) {
+            return -errno;
+        }
+        cfg->block_count = block_count;
+#else
         uint64_t size;
         int err = ioctl(fd, BLKGETSIZE64, &size);
         if (err) {
             return -errno;
         }
         cfg->block_count = size / cfg->block_size;
+#endif
     }
 
     // setup function pointers
